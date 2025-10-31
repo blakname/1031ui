@@ -1,7 +1,6 @@
 package com.example.user_profile
 
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -31,16 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.user_profile.data.model.* // 데이터 모델 import
-import com.example.user_profile.data.remote.ApiService // API 서비스 import
-import com.example.user_profile.presentation.viewmodel.ProfileViewModel // ViewModel import
-import com.example.user_profile.presentation.viewmodel.UiState // UiState import
 
-
-import okhttp3.OkHttpClient
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 // =================================================================================
 // 1. 데이터 모델 및 상수
 // =================================================================================
@@ -61,44 +51,8 @@ data class StatisticItem(val label: String, val count: Int, val color: Color)
 data class SettingsItem(val icon: ImageVector, val label: String, val isDanger: Boolean = false)
 
 // =================================================================================
-// 2. 메인 액티비티 (앱 실행 진입점) 및 Retrofit 초기화
+// 2. 메인 액티비티 (앱 실행 진입점)
 // =================================================================================
-
-// *** <font color='red'>**별표 주석: Retrofit 인스턴스를 초기화하는 싱글톤 객체 (DI 라이브러리 미사용 시)**</font> ***
-// MainActivity.kt 파일 내 RetrofitClient 수정
-object RetrofitClient {
-    // 1. 임시 토큰을 여기에 하드코딩합니다. 'YOUR_BACKEND_TEST_TOKEN_STRING' 부분을 백엔드 팀이 준 실제 토큰으로 교체하세요.
-    // 명세서에 Authorization: (JWT)로 되어있으므로, 토큰 앞에 'Bearer '를 붙여야 합니다.
-    const val TEMP_AUTH_TOKEN = "Bearer YOUR_BACKEND_TEST_TOKEN_STRING"
-
-    // 2. 새로운 이미지에서 확인된 실제 백엔드 URL로 변경되었습니다.
-    private const val BASE_URL = "https://unijugate-unaccessible-korean.ngrok-free.dev/"
-
-    // OkHttpClient를 설정하여 모든 요청에 토큰을 자동으로 추가합니다.
-    private val okHttpClient = OkHttpClient.Builder()
-        // OkHttp 인터셉터를 사용하여 모든 API 요청에 Authorization 헤더를 추가합니다.
-        .addInterceptor { chain ->
-            val original = chain.request()
-            // 3. Authorization 헤더에 임시 토큰을 추가합니다.
-            val requestBuilder = original.newBuilder()
-                .header("Authorization", TEMP_AUTH_TOKEN)
-                .method(original.method, original.body)
-
-            chain.proceed(requestBuilder.build())
-        }
-        // *** <font color='red'>**별표 주석: 디버깅을 위해 logging-interceptor를 추가할 수 있습니다.**</font> ***
-        .build()
-
-    // apiService 생성 시 okHttpClient를 사용하도록 수정
-    val apiService: ApiService by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_URL)
-            .addConverterFactory(GsonConverterFactory.create())
-            .client(okHttpClient) // OkHttpClient를 Retrofit에 연결
-            .build()
-            .create(ApiService::class.java)
-    }
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -117,16 +71,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// ViewModel을 수동으로 생성하기 위한 Factory (DI 라이브러리 미사용 시 필요)
-class ProfileViewModelFactory(private val apiService: ApiService) : androidx.lifecycle.ViewModelProvider.Factory {
-    override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(ProfileViewModel::class.java)) {
-            @Suppress("UNCHECKED_CAST")
-            return ProfileViewModel(apiService) as T
-        }
-        throw IllegalArgumentException("Unknown ViewModel class")
-    }
-}
 
 // =================================================================================
 // 3. 메인 네비게이션 호스트 (화면 전환 로직)
@@ -134,24 +78,22 @@ class ProfileViewModelFactory(private val apiService: ApiService) : androidx.lif
 
 @Composable
 fun MainNavigationHost() {
+    // 현재 선택된 화면 상태를 관리합니다. 기본값은 PROFILE입니다.
     val selectedScreen = remember { mutableStateOf(Screen.PROFILE) }
 
-    // ViewModel을 Factory를 사용하여 생성합니다.
-    val profileViewModel: ProfileViewModel = viewModel(
-        factory = ProfileViewModelFactory(RetrofitClient.apiService)
-    )
-
     Scaffold(
+        // 최하단 메뉴바 구현 (선택 상태 변경 핸들러 전달)
         bottomBar = { BottomNavigationBar(selectedScreen) },
         containerColor = MainWhite
     ) { paddingValues ->
+        // 선택된 상태에 따라 화면을 전환합니다.
         Box(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
             when (selectedScreen.value) {
                 Screen.HOME -> EmptyScreen(label = "홈")
                 Screen.SCAN -> EmptyScreen(label = "스캔")
+                // 알림을 클릭하면 EmptyScreen.kt (빈 화면)으로 전환됩니다.
                 Screen.NOTIFICATION -> EmptyScreen(label = "알림")
-                // 수정: ProfileScreen에 ViewModel을 전달합니다.
-                Screen.PROFILE -> ProfileScreen(profileViewModel)
+                Screen.PROFILE -> ProfileScreen()
             }
         }
     }
@@ -208,74 +150,40 @@ fun BottomNavigationBar(selectedScreen: MutableState<Screen>) {
     }
 }
 
-@Composable
-fun EmptyScreen(label: String) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text = "$label 화면 (준비 중)", fontSize = 24.sp, color = Color.Gray)
-    }
-}
-
 // 기존 ProfileScreen Composable (스크롤 가능한 UI)
 @Composable
-fun ProfileScreen(viewModel: ProfileViewModel) {
-    // ViewModel 상태를 관찰합니다.
-    val userProfileState by viewModel.userProfileState.collectAsState()
-    val gifticonsState by viewModel.gifticonsState.collectAsState()
-
-    // 화면 진입 시 프로필과 기프티콘 목록을 로드합니다.
-    LaunchedEffect(Unit) {
-        viewModel.loadUserProfile()
-        viewModel.loadGifticonList()
+fun ProfileScreen() {
+    val statistics = remember {
+        mutableStateListOf(
+            StatisticItem("보유 기프티콘", 4, MainBlack),
+            StatisticItem("사용한 기프티콘", 12, Color(0xFF00C853)),
+            StatisticItem("만료 방지", 2, PrimaryColor),
+            StatisticItem("알림 받음", 3, PrimaryColor)
+        )
     }
 
     Column(
         modifier = Modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState()) // 스크롤 구현
             .fillMaxSize()
             .background(MainWhite)
             .padding(top = 16.dp, bottom = 16.dp)
     ) {
-        // 1. 사용자 프로필 카드
-        when (userProfileState) {
-            is UiState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            is UiState.Error -> Text("프로필 로드 에러: ${(userProfileState as UiState.Error).message}", color = RedDanger, modifier = Modifier.padding(16.dp))
-            is UiState.Success -> UserProfileCard((userProfileState as UiState.Success<UserProfile>).data)
-        }
-
+        UserProfileCard()
         Spacer(modifier = Modifier.height(20.dp))
-
-        // 2. 사용 통계 섹션
-        when (gifticonsState) {
-            is UiState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            is UiState.Error -> Text("통계 로드 에러: ${(gifticonsState as UiState.Error).message}", color = RedDanger, modifier = Modifier.padding(16.dp))
-            is UiState.Success -> {
-                // 통계 계산: 실제 API 데이터를 기반으로 통계 항목을 만듭니다.
-                val gifticonList = (gifticonsState as UiState.Success<List<Gifticon>>).data
-                val statistics = remember(gifticonList) {
-                    mutableStateListOf(
-                        StatisticItem("보유 기프티콘", gifticonList.size, MainBlack),
-                        StatisticItem("사용한 기프티콘", gifticonList.count { it.isUsed }, Color(0xFF00C853)),
-                        StatisticItem("만료 임박", 0, PrimaryColor), // *** <font color='red'>**별표 주석: 만료 임박 로직 추가 필요**</font> ***
-                        StatisticItem("알림 받음", 0, PrimaryColor) // *** <font color='red'>**별표 주석: 알림 통계 로직 추가 필요**</font> ***
-                    )
-                }
-                UsageStatisticsSection(statistics)
-            }
-        }
-
+        UsageStatisticsSection(statistics)
         Spacer(modifier = Modifier.height(30.dp))
-        // 3. 설정 섹션 (ViewModel 연결)
-        SettingsSection(viewModel)
+        SettingsSection()
         Spacer(modifier = Modifier.height(30.dp))
-        // 4. 앱 정보 섹션
         AppInfoSection()
         Spacer(modifier = Modifier.height(50.dp))
     }
 }
 
-// UserProfileCard의 인자를 실제 데이터 모델로 변경
+// (이하 모든 보조 함수는 변경 없이 그대로 유지됩니다.)
+
 @Composable
-fun UserProfileCard(profile: UserProfile) {
+fun UserProfileCard() {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -308,7 +216,7 @@ fun UserProfileCard(profile: UserProfile) {
             Spacer(modifier = Modifier.width(15.dp))
             Column {
                 Text(
-                    text = profile.nickname, // ViewModel에서 가져온 데이터로 변경
+                    text = "사용자님",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = MainBlack
@@ -320,13 +228,12 @@ fun UserProfileCard(profile: UserProfile) {
                 )
                 Spacer(modifier = Modifier.height(5.dp))
                 Button(
-                    // *** <font color='red'>**별표 주석: 실제 '활성 사용자' 버튼 클릭 시의 로직(예: 상태 변경 API) 호출로 변경 필요**</font> ***
-                    onClick = { Log.d("UI", "활성 사용자 버튼 클릭") },
+                    onClick = { /* TODO: Activation Logic */ },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFCC00)),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    Text(text = profile.status, color = MainBlack, fontSize = 12.sp) // ViewModel 데이터 사용
+                    Text(text = "활성 사용자", color = MainBlack, fontSize = 12.sp)
                 }
             }
         }
@@ -396,9 +303,8 @@ fun StatisticCard(item: StatisticItem) {
     }
 }
 
-// SettingsSection에 ViewModel을 전달합니다.
 @Composable
-fun SettingsSection(viewModel: ProfileViewModel) {
+fun SettingsSection() {
     val settingsList = listOf(
         SettingsItem(Icons.Filled.CardGiftcard, "기프티콘 관리"),
         SettingsItem(Icons.Filled.Shield, "개인정보 보호"),
@@ -426,18 +332,7 @@ fun SettingsSection(viewModel: ProfileViewModel) {
         ) {
             Column {
                 settingsList.forEachIndexed { index, item ->
-                    // 클릭 이벤트에 ViewModel 함수를 연결합니다.
-                    SettingsRow(item) {
-                        when(item.label) {
-                            "기프티콘 관리" -> viewModel.loadGifticonList() // 기프티콘 목록 조회 함수 연결
-                            "개인정보 보호" -> Log.d("UI", "개인정보 보호 클릭")
-                            "도움말 및 지원" -> Log.d("UI", "도움말 및 지원 클릭")
-                            "데이터 삭제" -> {
-                                // *** <font color='red'>**별표 주석: 실제 계정 삭제 시, 확인 대화상자(Alert Dialog)를 띄운 후 deleteAccount() 호출**</font> ***
-                                viewModel.deleteAccount()
-                            }
-                        }
-                    }
+                    SettingsRow(item)
                     if (index < settingsList.lastIndex) {
                         Divider(color = Color.LightGray.copy(alpha = 0.5f), thickness = 0.5.dp, modifier = Modifier.padding(start = 20.dp))
                     }
@@ -447,14 +342,13 @@ fun SettingsSection(viewModel: ProfileViewModel) {
     }
 }
 
-// SettingsRow의 시그니처를 수정하여 클릭 이벤트를 콜백으로 받습니다.
 @Composable
-fun SettingsRow(item: SettingsItem, onClick: () -> Unit) {
+fun SettingsRow(item: SettingsItem) {
     val textColor = if (item.isDanger) RedDanger else MainBlack
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() } // <--- ViewModel 함수 또는 이동 로직 호출
+            .clickable { /* TODO: Click Event */ }
             .padding(horizontal = 20.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
