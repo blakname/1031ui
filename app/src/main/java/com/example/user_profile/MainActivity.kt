@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.sp
 enum class Screen {
     HOME, SCAN, NOTIFICATION, PROFILE
 }
-
+//수정 확인
 val MainWhite = Color(0xFFFFFFFF)
 val MainBlack = Color(0xFF1E1E1E)
 val LightGrayBackground = Color(0xFFF7F7F7)
